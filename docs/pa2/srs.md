@@ -56,7 +56,7 @@ The audit was done by an AI assistant over the repository (evidence in `docs/pa2
 ### New in this course
 - FR-15 (Must, New): Under concurrent requests exactly one request shall win a spot; losing requests shall receive a conflict response and shall never change the winner's reservation, and the spot status shall stay consistent with active bookings.
   AC: 100 parallel quick bookings for a parking with 1 spot give exactly 1 booking and 99 conflict (409) responses, 0 server errors, and the spot is reserved afterwards; 0 inconsistent runs in 30 repetitions. (The DB already forbids overlapping bookings; the baseline run decides how large the remaining defect is.)
-- FR-16 (Should, New): A booking shall have at most one payment.
+- FR-16 (Should, Existing): A booking shall have at most one payment. (E2 baseline: already holds; keep a regression test.)
   AC: 10 parallel payment requests and one more after 60 s create exactly 1 payment.
 - FR-17 (Must, New): A failed booking confirmation or a cancelled paid booking shall leave booking, spot and payment consistent.
   AC: after a paid booking is cancelled its payment is no longer paid; with booking-service stopped during payment, no payment stays paid.
@@ -87,7 +87,7 @@ Deferred items stay in the document so that the decision is traceable.
 1. FR-15 atomic reservation with the E1 harness (proof of concept, done on a branch)
 2. FR-17 compensation
 3. FR-20 authentication, ownership, roles
-4. FR-16 one payment per booking
+4. FR-16 regression test (behaviour already exists)
 5. NFR-05 clean clone, NFR-06 CI
 
 ## 4. Acceptance test mapping
