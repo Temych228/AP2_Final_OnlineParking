@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"strconv"
@@ -41,7 +42,6 @@ type BookingService struct {
 	parking   ParkingLookup
 	publisher *publisher.NATSPublisher
 	now       func() time.Time
-	rng       *rand.Rand
 }
 
 func New(repo Repository, users UserLookup, parking ParkingLookup, pub *publisher.NATSPublisher) *BookingService {
@@ -51,7 +51,6 @@ func New(repo Repository, users UserLookup, parking ParkingLookup, pub *publishe
 		parking:   parking,
 		publisher: pub,
 		now:       time.Now,
-		rng:       rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
 }
 
@@ -73,12 +72,13 @@ func (s *BookingService) CreateBooking(ctx context.Context, input domain.CreateI
 			return nil, normalizeDependencyError(err, domain.ErrParkingLotNotFound)
 		}
 
+		var candidates []int64
 		if input.SpotID <= 0 {
-			spotID, err := s.pickRandomAvailableSpot(ctx, parkingID)
+			ids, err := s.availableSpots(ctx, parkingID)
 			if err != nil {
 				return nil, err
 			}
-			input.SpotID = spotID
+			candidates = ids
 		} else {
 			spotParkingLotID, err := s.parking.GetParkingSpotParkingLotID(ctx, strconv.FormatInt(input.SpotID, 10))
 			if err != nil {
@@ -87,16 +87,20 @@ func (s *BookingService) CreateBooking(ctx context.Context, input domain.CreateI
 			if spotParkingLotID != parkingID {
 				return nil, domain.ErrInvalidInput
 			}
+			candidates = []int64{input.SpotID}
 		}
 
-		spotID := strconv.FormatInt(input.SpotID, 10)
-		if err := s.parking.ReserveSpot(ctx, spotID); err != nil {
-			return nil, normalizeParkingError(err)
+		spotID, err := s.reserveFirstFree(ctx, candidates)
+		if err != nil {
+			return nil, err
 		}
+		input.SpotID = spotID
 
 		booking, err := s.repo.Create(ctx, input)
 		if err != nil {
-			_ = s.parking.ReleaseSpot(ctx, spotID)
+			// This request owns the reservation, so it is safe to release it,
+			// even if the client has already gone away.
+			_ = s.parking.ReleaseSpot(context.WithoutCancel(ctx), strconv.FormatInt(spotID, 10))
 			return nil, err
 		}
 
@@ -263,29 +267,40 @@ func (s *BookingService) enrichBooking(ctx context.Context, booking *domain.Book
 	return booking
 }
 
-func (s *BookingService) pickRandomAvailableSpot(ctx context.Context, parkingLotID string) (int64, error) {
+func (s *BookingService) availableSpots(ctx context.Context, parkingLotID string) ([]int64, error) {
 	spots, err := s.parking.ListParkingSpots(ctx, parkingLotID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 
-	candidates := make([]client.SpotInfo, 0, len(spots))
+	ids := make([]int64, 0, len(spots))
 	for _, spot := range spots {
-		if strings.EqualFold(strings.TrimSpace(spot.Status), "AVAILABLE") {
-			candidates = append(candidates, spot)
+		if spot.ID > 0 && strings.EqualFold(strings.TrimSpace(spot.Status), "AVAILABLE") {
+			ids = append(ids, spot.ID)
 		}
 	}
-
-	if len(candidates) == 0 {
-		return 0, domain.ErrNoAvailableSpots
+	if len(ids) == 0 {
+		return nil, domain.ErrNoAvailableSpots
 	}
+	// The top-level rand functions are safe for concurrent use.
+	rand.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
+	return ids, nil
+}
 
-	chosen := candidates[s.rng.Intn(len(candidates))]
-	if chosen.ID <= 0 {
-		return 0, domain.ErrInvalidInput
+// reserveFirstFree tries the candidates in order and returns the first one this request reserved.
+func (s *BookingService) reserveFirstFree(ctx context.Context, ids []int64) (int64, error) {
+	err := domain.ErrNoAvailableSpots
+	for _, id := range ids {
+		reserveErr := s.parking.ReserveSpot(ctx, strconv.FormatInt(id, 10))
+		if reserveErr == nil {
+			return id, nil
+		}
+		err = normalizeParkingError(reserveErr)
+		if !errors.Is(err, domain.ErrBookingConflict) {
+			return 0, err
+		}
 	}
-
-	return chosen.ID, nil
+	return 0, err
 }
 
 func normalizeDependencyError(err error, notFound error) error {

@@ -70,6 +70,11 @@ func (r *BookingRepository) Create(ctx context.Context, input domain.CreateInput
 
 	booking, err := scanBooking(row)
 	if err != nil {
+		// 23P01 = exclusion_violation: another booking took this spot and time first.
+		var pgErr interface{ SQLState() string }
+		if errors.As(err, &pgErr) && pgErr.SQLState() == "23P01" {
+			return nil, domain.ErrBookingConflict
+		}
 		return nil, fmt.Errorf("insert booking: %w", err)
 	}
 
