@@ -1,0 +1,10 @@
+stateDiagram-v2
+    [*] --> pending
+    pending --> confirmed: payment completed
+    pending --> cancelled: user cancels or payment fails
+    pending --> cancelled: TTL expired (FR-18)
+    confirmed --> active: start
+    confirmed --> cancelled: cancel
+    active --> completed: complete
+    completed --> [*]
+    cancelled --> [*]

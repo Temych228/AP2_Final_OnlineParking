@@ -1,0 +1,26 @@
+sequenceDiagram
+    actor U as Customer
+    participant B as Booking Service
+    participant P as Parking Service
+    participant Pay as Payment Service
+    U->>B: quick booking (hours, idempotency key)
+    B->>P: reserve spot (atomic conditional update)
+    alt spot reserved
+        P-->>B: reserved
+        B->>B: insert booking (overlap constraint)
+        B-->>U: booking pending
+        U->>Pay: pay for booking
+        Pay->>B: confirm booking (HTTP)
+        alt confirm succeeds
+            B-->>Pay: confirmed
+            Pay->>Pay: mark payment paid
+        else confirm fails
+            Pay->>Pay: mark payment failed
+            Pay->>B: cancel booking (compensation)
+            B->>P: release spot
+        end
+    else spot already taken
+        P-->>B: conflict
+        B-->>U: 409, nothing released
+    end
+    Note over B,P: pending booking older than TTL is cancelled by a timer and the spot is released

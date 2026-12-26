@@ -1,0 +1,24 @@
+flowchart LR
+    customer(["Customer"])
+    admin(["Administrator"])
+    subgraph Platform
+        uc1("Register and log in")
+        uc2("Verify email / reset password")
+        uc3("Browse parking lots and spots")
+        uc4("Book a spot / quick book")
+        uc5("Pay for booking")
+        uc6("Cancel booking or payment")
+        uc7("View history and notifications")
+        uc8("Manage lots, spots, tariffs")
+        uc9("Ban or verify users")
+    end
+    customer --> uc1
+    customer --> uc2
+    customer --> uc3
+    customer --> uc4
+    customer --> uc5
+    customer --> uc6
+    customer --> uc7
+    admin --> uc8
+    admin --> uc9
+    uc4 -.->|"includes"| uc3
