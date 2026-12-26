@@ -249,6 +249,18 @@ func (r *PaymentRepository) MarkFailed(ctx context.Context, id string, reason st
 	)
 }
 
+// VoidByBooking cancels every pending or paid payment of the booking.
+func (r *PaymentRepository) VoidByBooking(ctx context.Context, bookingID string) (int64, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE payments SET status = $1, updated_at = $2 WHERE booking_id = $3 AND status IN ($4, $5)`,
+		domain.StatusCancelled, time.Now(), bookingID, domain.StatusPending, domain.StatusPaid,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func (r *PaymentRepository) Cancel(ctx context.Context, id string) (*domain.Payment, error) {
 	now := time.Now()
 

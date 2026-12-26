@@ -14,3 +14,11 @@ P and I from 1 to 5; score = P x I; cost = extra effort in hours. Owner of all r
 | R-08 | Literal passwords and default JWT secret in the repository | 3 | 4 | 12 | 4 h | Move to environment, rotate real values |
 | R-09 | No supervisor feedback in time | 3 | 4 | 12 | 3 h | Ask the instructor |
 | R-10 | AI use or own understanding judged insufficient | 2 | 5 | 10 | 6 h | AI log, review every change until able to explain it |
+
+## Update at midterm
+| ID | Risk | P | I | Score | Cost | Response |
+|---|---|---|---|---|---|---|
+| R-04 (reduced) | Clean clone: init.sql fixed; env example files and frontend build still missing | 3 | 4 | 12 | 4 h | Add example env files |
+| R-11 | Live demo fails: the stack was not verified with Docker Compose | 3 | 5 | 15 | 4 h | Rehearse, record a backup video |
+| R-12 | New void endpoint is unauthenticated like the other routes | 4 | 4 | 16 | in FR-20 | Protect with FR-20; keep it off the public gateway |
+| R-13 | Author cannot explain AI-written code in the oral review | 4 | 5 | 20 | 8 h | Read every diff, run it, rehearse answers |

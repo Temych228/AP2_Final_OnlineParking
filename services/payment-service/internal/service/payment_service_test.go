@@ -86,6 +86,28 @@ func (r *fakePaymentRepo) Cancel(_ context.Context, id string) (*domain.Payment,
 	return &cp, nil
 }
 
+func (r *fakePaymentRepo) MarkFailed(_ context.Context, id, reason string) (*domain.Payment, error) {
+	p, ok := r.payments[id]
+	if !ok {
+		return nil, errors.New("payment not found")
+	}
+	p.Status = domain.StatusFailed
+	p.FailureReason = reason
+	cp := *p
+	return &cp, nil
+}
+
+func (r *fakePaymentRepo) VoidByBooking(_ context.Context, bookingID string) (int64, error) {
+	var n int64
+	for _, p := range r.payments {
+		if p.BookingID == bookingID && (p.Status == domain.StatusPending || p.Status == domain.StatusPaid) {
+			p.Status = domain.StatusCancelled
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (r *fakePaymentRepo) HasPaidPaymentForBooking(_ context.Context, bookingID string) (bool, error) {
 	for _, p := range r.payments {
 		if p.BookingID == bookingID && p.Status == domain.StatusPaid {

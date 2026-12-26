@@ -1,10 +1,12 @@
 package service_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -132,15 +134,70 @@ func (r *fakeNotificationRepo) UpsertPreferences(_ context.Context, p *domain.Pr
 	return nil
 }
 
+// fakeSMTP accepts every message so that tests need no real mail server.
+func fakeSMTP() (string, int) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				fmt.Fprint(c, "220 test\r\n")
+				data := false
+				for {
+					line, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					switch {
+					case data:
+						if line == ".\r\n" {
+							data = false
+							fmt.Fprint(c, "250 ok\r\n")
+						}
+					case strings.HasPrefix(line, "EHLO"):
+						// No extensions, so the client skips authentication.
+						fmt.Fprint(c, "502 no\r\n")
+					case strings.HasPrefix(line, "DATA"):
+						data = true
+						fmt.Fprint(c, "354 go\r\n")
+					case strings.HasPrefix(line, "QUIT"):
+						fmt.Fprint(c, "221 bye\r\n")
+						return
+					default:
+						fmt.Fprint(c, "250 ok\r\n")
+					}
+				}
+			}(conn)
+		}
+	}()
+	addr := l.Addr().(*net.TCPAddr)
+	return "127.0.0.1", addr.Port
+}
+
 func newNotificationService() (*service.NotificationService, *fakeNotificationRepo) {
 	repo := newFakeNotificationRepo()
+	host, port := fakeSMTP()
 	cfg := &config.Config{
 		FrontendURL: "https://example.com",
-		SMTPHost:    "",
-		SMTPPort:    25,
+		SMTPHost:    host,
+		SMTPPort:    port,
 		SMTPFrom:    "noreply@example.com",
 	}
 	return service.New(cfg, repo, service.NewHub()), repo
+}
+
+// newUnconfiguredService has no SMTP host, to test the error path.
+func newUnconfiguredService() *service.NotificationService {
+	cfg := &config.Config{FrontendURL: "https://example.com", SMTPFrom: "noreply@example.com"}
+	return service.New(cfg, newFakeNotificationRepo(), service.NewHub())
 }
 
 func TestNotificationService_Unit(t *testing.T) {
@@ -204,7 +261,8 @@ func TestNotificationService_Unit(t *testing.T) {
 		t.Fatalf("expected one history item, got total=%d len=%d", total, len(items))
 	}
 
-	if _, err := svc.SendEmail(ctx, "to@example.com", "subject", "body", "user-3", string(domain.TypeEmail)); err == nil {
+	noSMTP := newUnconfiguredService()
+	if _, err := noSMTP.SendEmail(ctx, "to@example.com", "subject", "body", "user-3", string(domain.TypeEmail)); err == nil {
 		t.Fatal("expected smtp config error for SendEmail")
 	}
 
@@ -225,7 +283,8 @@ func TestNotificationService_Errors(t *testing.T) {
 		t.Fatal("expected invalid input")
 	}
 
-	if _, err := svc.SendEmail(ctx, "to@example.com", "subject", "body", "user-1", string(domain.TypeEmail)); err == nil {
+	noSMTP := newUnconfiguredService()
+	if _, err := noSMTP.SendEmail(ctx, "to@example.com", "subject", "body", "user-1", string(domain.TypeEmail)); err == nil {
 		t.Fatal("expected smtp config error")
 	}
 }
@@ -253,7 +312,7 @@ func TestNotificationHTTP_Integration(t *testing.T) {
 		t.Fatalf("decode push response: %v", err)
 	}
 	notification, _ := pushed["notification"].(map[string]any)
-	id, _ := notification["id"].(string)
+	id, _ := notification["ID"].(string)
 	if id == "" {
 		t.Fatalf("expected notification id, got %s", pushResp.Body.String())
 	}

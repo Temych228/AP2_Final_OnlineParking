@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"time"
 
@@ -23,6 +24,8 @@ type PaymentRepo interface {
 	List(ctx context.Context, filter domain.ListPaymentsFilter) ([]domain.Payment, error)
 	MarkPaid(ctx context.Context, id, providerPaymentID string) (*domain.Payment, error)
 	Cancel(ctx context.Context, id string) (*domain.Payment, error)
+	MarkFailed(ctx context.Context, id string, reason string) (*domain.Payment, error)
+	VoidByBooking(ctx context.Context, bookingID string) (int64, error)
 	HasPaidPaymentForBooking(ctx context.Context, bookingID string) (bool, error)
 }
 
@@ -145,23 +148,57 @@ func (s *PaymentService) CreatePayment(ctx context.Context, input domain.CreateP
 		return nil, err
 	}
 
+	// A payment counts only after the booking is confirmed (FR-17).
+	// Only a pending booking is confirmed here, so compensation never cancels
+	// a booking that was already confirmed before this payment.
+	needsConfirm := booking.Status == "pending"
+	if needsConfirm {
+		if err := s.bookingIntegration.ConfirmBooking(ctx, booking.ID); err != nil {
+			s.compensate(ctx, payment.ID, booking.ID)
+			return nil, fmt.Errorf("booking confirmation failed, payment was not taken: %w", err)
+		}
+	}
+
 	providerPaymentID := "local-" + uuid.NewString()
 	paidPayment, err := s.repo.MarkPaid(ctx, payment.ID, providerPaymentID)
 	if err != nil {
+		if needsConfirm {
+			s.compensate(ctx, payment.ID, booking.ID)
+		}
 		return nil, err
 	}
 
-	if err := s.bookingIntegration.ConfirmBooking(ctx, booking.ID); err != nil {
-		return nil, fmt.Errorf("payment created, but booking confirmation failed: %w", err)
-	}
-
 	if s.publisher != nil && userEmail != "" {
+		// The money and the booking are already consistent: a lost email must not fail the request.
 		if err := s.publisher.PublishPaymentSuccess(ctx, paidPayment.UserID, userEmail, paidPayment.BookingID, paidPayment.Amount); err != nil {
-			return nil, fmt.Errorf("payment created, but notification event failed: %w", err)
+			log.Printf("payment %s: notification event failed: %v", paidPayment.ID, err)
 		}
 	}
 
 	return paidPayment, nil
+}
+
+// compensate marks the payment failed and cancels the booking, which releases the spot.
+// It keeps running if the client disconnects.
+func (s *PaymentService) compensate(ctx context.Context, paymentID, bookingID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+
+	if _, err := s.repo.MarkFailed(ctx, paymentID, "booking confirmation failed"); err != nil {
+		log.Printf("payment %s: could not mark as failed: %v", paymentID, err)
+	}
+	if err := s.bookingIntegration.CancelBooking(ctx, bookingID); err != nil {
+		log.Printf("booking %s: compensation failed, manual check needed: %v", bookingID, err)
+	}
+}
+
+// VoidByBooking cancels the pending or paid payments of a cancelled booking.
+// It is idempotent: a second call changes nothing.
+func (s *PaymentService) VoidByBooking(ctx context.Context, bookingID string) (int64, error) {
+	if bookingID == "" {
+		return 0, errors.New("booking id is required")
+	}
+	return s.repo.VoidByBooking(ctx, bookingID)
 }
 
 func (s *PaymentService) GetPayment(ctx context.Context, id string) (*domain.Payment, error) {
@@ -193,7 +230,7 @@ func (s *PaymentService) CancelPayment(ctx context.Context, id string) (*domain.
 	}
 
 	if payment.Status != domain.StatusPending {
-		return nil, errors.New("only pending payment can be cancelled")
+		return nil, domain.ErrPaymentNotCancellable
 	}
 
 	return s.repo.Cancel(ctx, id)

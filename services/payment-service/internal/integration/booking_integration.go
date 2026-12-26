@@ -60,6 +60,28 @@ func (b *BookingIntegration) GetBooking(ctx context.Context, bookingID string) (
 	return &booking, nil
 }
 
+// CancelBooking is the compensating action for a failed payment.
+func (b *BookingIntegration) CancelBooking(ctx context.Context, bookingID string) error {
+	url := fmt.Sprintf("%s/bookings/%s/cancel", b.baseURL, strings.TrimSpace(bookingID))
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return err
+	}
+
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("booking cancellation failed, status: %d", resp.StatusCode)
+	}
+
+	return nil
+}
+
 func (b *BookingIntegration) ConfirmBooking(ctx context.Context, bookingID string) error {
 	url := fmt.Sprintf("%s/bookings/%s/confirm", b.baseURL, strings.TrimSpace(bookingID))
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
 	"strconv"
 	"strings"
@@ -36,7 +37,13 @@ type ParkingLookup interface {
 	UpdateSpotStatus(ctx context.Context, spotID string, status string) error
 }
 
+// PaymentVoider cancels the payment of a cancelled booking.
+type PaymentVoider interface {
+	VoidByBooking(ctx context.Context, bookingID string) error
+}
+
 type BookingService struct {
+	payments  PaymentVoider
 	repo      Repository
 	users     UserLookup
 	parking   ParkingLookup
@@ -179,6 +186,8 @@ func (s *BookingService) CancelBooking(ctx context.Context, id, reason string) (
 		_ = s.parking.ReleaseSpot(ctx, strconv.FormatInt(booking.SpotID, 10))
 	}
 
+	s.voidPayment(ctx, booking.ID)
+
 	booking = s.enrichBooking(ctx, booking)
 
 	if s.publisher != nil {
@@ -234,6 +243,27 @@ func (s *BookingService) CompleteBooking(ctx context.Context, id string) (*domai
 	}
 
 	return s.enrichBooking(ctx, booking), nil
+}
+
+// SetPayments enables voiding payments on cancellation (FR-17).
+func (s *BookingService) SetPayments(p PaymentVoider) { s.payments = p }
+
+// voidPayment retries a few times. A final failure is logged for a manual check:
+// the booking stays cancelled.
+func (s *BookingService) voidPayment(ctx context.Context, bookingID string) {
+	if s.payments == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	var err error
+	for attempt := 1; attempt <= 3; attempt++ {
+		if err = s.payments.VoidByBooking(ctx, bookingID); err == nil {
+			return
+		}
+		time.Sleep(time.Duration(attempt) * 200 * time.Millisecond)
+	}
+	log.Printf("booking %s: payment not voided, manual check needed: %v", bookingID, err)
 }
 
 func (s *BookingService) transition(ctx context.Context, id string, next domain.BookingStatus, cancelReason string) (*domain.Booking, error) {

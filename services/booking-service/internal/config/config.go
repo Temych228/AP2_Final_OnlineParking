@@ -29,6 +29,7 @@ type Config struct {
 	UserGRPCAddr    string
 	ParkingGRPCAddr string
 	ParkingHTTPURL  string
+	PaymentHTTPURL  string
 
 	CacheTTL time.Duration
 }
@@ -67,6 +68,7 @@ func Load() (*Config, error) {
 		UserGRPCAddr:    getEnv("USER_GRPC_ADDR", "user-service:9091"),
 		ParkingGRPCAddr: getEnv("PARKING_GRPC_ADDR", "parking-service:9095"),
 		ParkingHTTPURL:  getEnv("PARKING_HTTP_URL", "http://parking-service:8085"),
+		PaymentHTTPURL:  getEnv("PAYMENT_HTTP_URL", "http://payment-service:8086"),
 
 		CacheTTL: cacheTTL,
 	}, nil
