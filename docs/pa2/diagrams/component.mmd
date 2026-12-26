@@ -1,0 +1,31 @@
+flowchart TB
+    client["React SPA"] -->|"HTTP"| gw["API Gateway (Nginx)"]
+    gw -->|"auth_request (planned, ADR-004)"| auth["Auth Service"]
+    gw --> user["User Service"]
+    gw --> parking["Parking Service"]
+    gw --> booking["Booking Service"]
+    gw --> payment["Payment Service"]
+    gw --> notif["Notification Service"]
+    booking -->|"gRPC lookup, HTTP reserve and release"| parking
+    booking -->|"validate user"| user
+    payment -->|"HTTP"| booking
+    payment -->|"HTTP tariff"| parking
+    payment -->|"HTTP user email"| user
+    auth -->|"events"| nats[("NATS (core)")]
+    booking -->|"events"| nats
+    payment -->|"events"| nats
+    nats -->|"subscribe"| notif
+    nats -->|"subscribe"| user
+    notif -->|"SMTP"| smtp["SMTP provider"]
+    auth --> pg[("PostgreSQL<br/>6 databases")]
+    user --> pg
+    parking --> pg
+    booking --> pg
+    payment --> pg
+    notif --> pg
+    auth --> redis[("Redis")]
+    payment --> redis
+    notif --> redis
+    prom["Prometheus"] -->|"scrape /metrics"| auth
+    prom --> booking
+    graf["Grafana"] --> prom

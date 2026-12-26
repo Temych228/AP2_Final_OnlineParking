@@ -98,6 +98,25 @@ func (r *SpotRepository) UpdateStatus(id int64, status domain.SpotStatus) error 
 	return err
 }
 
+// TransitionStatus changes the status only if the spot is still in status "from".
+// Check and write are one statement, so only one of several concurrent callers succeeds.
+func (r *SpotRepository) TransitionStatus(id int64, from, to domain.SpotStatus) (bool, error) {
+	res, err := r.db.Exec(
+		`UPDATE spots SET status = $1 WHERE id = $2 AND status = $3`,
+		to,
+		id,
+		from,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
 func (r *SpotRepository) Delete(id int64) error {
 	_, err := r.db.Exec(`DELETE FROM spots WHERE id = $1`, id)
 	return err

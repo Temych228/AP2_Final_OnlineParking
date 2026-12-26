@@ -1,0 +1,17 @@
+flowchart TB
+    subgraph host["Docker Compose host"]
+        gw["nginx :8080"]
+        svc["6 Go services"]
+        pg[("postgres :5432")]
+        rd[("redis :6379")]
+        ns[("nats :4222 (core)")]
+        pr["prometheus :9090"]
+        gf["grafana :3000"]
+    end
+    browser["Browser"] --> gw
+    gw --> svc
+    svc --> pg
+    svc --> rd
+    svc --> ns
+    pr --> svc
+    gf --> pr

@@ -144,9 +144,15 @@ func (c *ParkingClient) postSpotAction(ctx context.Context, spotID string, actio
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusConflict:
+		// The caller maps this text to a booking conflict (HTTP 409).
+		return fmt.Errorf("spot %s is not available", action)
+	case http.StatusNotFound:
+		return fmt.Errorf("spot not found")
+	default:
 		return fmt.Errorf("parking-service returned status: %d", resp.StatusCode)
 	}
-
-	return nil
 }

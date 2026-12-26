@@ -109,6 +109,7 @@ func New(cfg *config.Config) (*App, error) {
 		client.NewParkingClient(parkingConn, cfg.ParkingHTTPURL),
 		publisher.New(nc),
 	)
+	svc.SetPayments(client.NewPaymentClient(cfg.PaymentHTTPURL))
 
 	grpcSrv := grpc.NewServer()
 	bookingv1.RegisterBookingServiceServer(grpcSrv, grpcserver.New(svc))

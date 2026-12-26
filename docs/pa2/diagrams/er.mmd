@@ -1,0 +1,13 @@
+erDiagram
+    parkings ||--o{ spots : has
+    parkings ||--o{ tariffs : has
+    auth_users ||--o{ refresh_tokens : owns
+    bookings ||..o{ payments : "booking_id (no FK)"
+    spots ||..o{ bookings : "spot_id (no FK)"
+    users ||..o{ bookings : "user_id (no FK)"
+    notifications {
+        uuid id
+    }
+    notification_preferences {
+        uuid user_id
+    }

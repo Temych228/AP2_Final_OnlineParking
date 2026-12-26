@@ -111,6 +111,17 @@ func (f *fakeSpotDB) UpdateStatus(id int64, status domain.SpotStatus) error {
 	return nil
 }
 
+func (f *fakeSpotDB) TransitionStatus(id int64, from, to domain.SpotStatus) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.spots[id]
+	if !ok || s.Status != from {
+		return false, nil
+	}
+	s.Status = to
+	return true, nil
+}
+
 func (f *fakeSpotDB) Delete(id int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

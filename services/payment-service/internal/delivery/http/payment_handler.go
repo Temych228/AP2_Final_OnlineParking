@@ -37,6 +37,7 @@ func (h *PaymentHandler) RegisterRoutes(router *gin.Engine) {
 		payments.GET("/:id", h.GetPayment)
 		payments.GET("/booking/:booking_id", h.GetPaymentByBooking)
 		payments.POST("/:id/cancel", h.CancelPayment)
+		payments.POST("/booking/:booking_id/void", h.VoidByBooking)
 		payments.GET("/health", h.Health)
 		payments.GET("/ready", h.Health)
 	}
@@ -178,6 +179,16 @@ func (h *PaymentHandler) CancelPayment(c *gin.Context) {
 	})
 }
 
+// VoidByBooking is called by booking-service when a booking is cancelled.
+func (h *PaymentHandler) VoidByBooking(c *gin.Context) {
+	n, err := h.service.VoidByBooking(c.Request.Context(), strings.TrimSpace(c.Param("booking_id")))
+	if err != nil {
+		writeDomainError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "voided": n})
+}
+
 func decodeJSON(c *gin.Context, dst any) error {
 	defer c.Request.Body.Close()
 
@@ -206,6 +217,8 @@ func writeDomainError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, repository.ErrPaymentNotFound):
 		writeError(c, http.StatusNotFound, "payment not found")
+	case errors.Is(err, domain.ErrPaymentNotCancellable):
+		writeError(c, http.StatusConflict, err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):
 		writeError(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, domain.ErrPaymentAlreadyPaid):

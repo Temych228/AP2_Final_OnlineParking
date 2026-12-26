@@ -1,0 +1,9 @@
+flowchart LR
+    customer["Customer<br/>(browser)"]
+    admin["Parking administrator"]
+    smtp["SMTP provider<br/>(Gmail / Google Workspace)"]
+    system["Online Parking Platform<br/>(microservices)"]
+    customer -->|"browse, book, pay"| system
+    admin -->|"manage lots, spots, tariffs"| system
+    system -->|"transactional emails"| smtp
+    smtp -->|"delivers to"| customer

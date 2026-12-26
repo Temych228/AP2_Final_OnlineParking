@@ -12,6 +12,7 @@ type SpotRepo interface {
 	GetByID(id int64) (*domain.Spot, error)
 	GetByParkingID(parkingID int64) ([]domain.Spot, error)
 	UpdateStatus(id int64, status domain.SpotStatus) error
+	TransitionStatus(id int64, from, to domain.SpotStatus) (bool, error)
 	Delete(id int64) error
 	CountByParkingID(parkingID int64) (int, error)
 }
@@ -76,25 +77,26 @@ func (u *SpotUsecase) CheckAvailability(spotID int64) (bool, error) {
 }
 
 func (u *SpotUsecase) ReserveSpot(spotID int64) error {
-	spot, err := u.spotRepo.GetByID(spotID)
-	if err != nil {
-		return err
-	}
-	if spot.Status != domain.StatusAvailable {
-		return errors.New("spot is not available")
-	}
-	return u.spotRepo.UpdateStatus(spotID, domain.StatusReserved)
+	return u.transition(spotID, domain.StatusAvailable, domain.StatusReserved, "spot is not available")
 }
 
 func (u *SpotUsecase) ReleaseSpot(spotID int64) error {
-	spot, err := u.spotRepo.GetByID(spotID)
+	return u.transition(spotID, domain.StatusReserved, domain.StatusAvailable, "spot is not reserved")
+}
+
+// transition atomically moves a spot between two statuses.
+func (u *SpotUsecase) transition(spotID int64, from, to domain.SpotStatus, conflict string) error {
+	ok, err := u.spotRepo.TransitionStatus(spotID, from, to)
 	if err != nil {
 		return err
 	}
-	if spot.Status != domain.StatusReserved {
-		return errors.New("spot is not reserved")
+	if ok {
+		return nil
 	}
-	return u.spotRepo.UpdateStatus(spotID, domain.StatusAvailable)
+	if _, err := u.spotRepo.GetByID(spotID); err != nil {
+		return err
+	}
+	return errors.New(conflict)
 }
 
 func (u *SpotUsecase) UpdateSpotStatus(spotID int64, status domain.SpotStatus) error {

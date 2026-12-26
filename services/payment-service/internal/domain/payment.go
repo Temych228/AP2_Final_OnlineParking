@@ -51,6 +51,8 @@ var (
 	ErrBookingNotFound    = errors.New("booking not found")
 	ErrBookingAlreadyPaid = errors.New("booking is already paid")
 	ErrPaymentAlreadyPaid = errors.New("payment is already paid")
+	// ErrPaymentNotCancellable: a paid payment is voided by cancelling its booking.
+	ErrPaymentNotCancellable = errors.New("only pending payment can be cancelled")
 )
 
 func (i *CreatePaymentInput) Validate() error {
